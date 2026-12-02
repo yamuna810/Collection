@@ -85,22 +85,84 @@ function card(p){
     :h('button',{class:'btn',onclick:()=>{cart[p.id]=1;render();}},'Select');
   return h('div',{class:'card'},img,h('div',{class:'cb'},h('div',{class:'ct'},p.cat),h('div',{class:'nm'},p.name),p.desc?h('div',{class:'ds'},p.desc):'',h('div',{class:'pr'},inr(p.price)),act));
 }
+let cphone='',caddr='',ccolor='',csize='';
+const need=()=>!cname.trim()||!cphone.trim()||!caddr.trim();
+const totalOf=items=>items.reduce((s,p)=>s+p.price*cart[p.id],0);
+function orderText(items){
+  return 'JATAYUV order enquiry\n'+items.map(p=>`${cart[p.id]} x ${p.name.trim()} - ${inr(p.price*cart[p.id])}`).join('\n')+'\nTotal: '+inr(totalOf(items))+'\n\nName: '+cname+'\nContact: '+cphone+'\nAddress: '+caddr+'\nShirt colour: '+(ccolor||'-')+'\nSize: '+(csize||'-');
+}
+function openWA(txt){
+  let num=(state.wa||'').replace(/\D/g,'');if(num.length===10)num='91'+num;
+  try{navigator.clipboard&&navigator.clipboard.writeText(txt);}catch(e){}
+  if(/Android|iPhone|iPad/i.test(navigator.userAgent))location.href='whatsapp://send?phone='+num+'&text='+encodeURIComponent(txt);
+  else window.open('https://wa.me/'+num+'?text='+encodeURIComponent(txt),'_blank');
+}
+function wrap(x,t,w){const out=[];let l='';for(const word of t.split(/\s+/)){const m=l?l+' '+word:word;if(x.measureText(m).width>w&&l){out.push(l);l=word;}else l=m;}if(l)out.push(l);return out;}
+function loadImg(src){return new Promise(r=>{const i=new Image();i.onload=()=>r(i);i.onerror=()=>r(null);i.src=src;});}
+async function makeImg(items){
+  const W=720,pad=24,rowH=120;
+  const tc=document.createElement('canvas').getContext('2d');tc.font='14px sans-serif';
+  const addr=wrap(tc,'Address: '+caddr,W-pad*2).slice(0,5);
+  const lines=['Name: '+cname,'Contact: '+cphone,...addr,'Shirt colour: '+(ccolor||'-'),'Size: '+(csize||'-')];
+  const c=document.createElement('canvas');c.width=W;c.height=96+items.length*rowH+70+lines.length*24+70;
+  const x=c.getContext('2d');
+  x.fillStyle='#050a14';x.fillRect(0,0,W,c.height);
+  x.fillStyle='#25c4ff';x.font='700 30px sans-serif';x.fillText('JATAYUV',pad,46);
+  x.fillStyle='#8fa6c2';x.font='14px sans-serif';x.fillText('Order enquiry  |  '+new Date().toLocaleDateString('en-IN'),pad,74);
+  let y=96;
+  for(const p of items){
+    const q=cart[p.id];
+    x.fillStyle='#16365a';x.fillRect(pad,y,100,100);
+    if(p.img&&p.img.startsWith('data:image/')){const im=await loadImg(p.img);if(im)x.drawImage(im,pad,y,100,100);}
+    let nm=p.name.trim();x.font='600 17px sans-serif';
+    while(x.measureText(nm).width>W-pad*2-120&&nm.length>4)nm=nm.slice(0,-2);
+    if(nm!==p.name.trim())nm+='\u2026';
+    x.fillStyle='#f4f8ff';x.fillText(nm,pad+116,y+32);
+    x.fillStyle='#8fa6c2';x.font='14px sans-serif';x.fillText(q+' x '+inr(p.price),pad+116,y+58);
+    x.fillStyle='#25c4ff';x.font='700 18px sans-serif';x.fillText(inr(p.price*q),pad+116,y+86);
+    y+=rowH;
+  }
+  x.fillStyle='#25c4ff';x.font='700 22px sans-serif';x.fillText('Total: '+inr(totalOf(items)),pad,y+30);
+  y+=64;x.fillStyle='#f4f8ff';x.font='14px sans-serif';
+  for(const l of lines){x.fillText(l,pad,y);y+=24;}
+  x.fillStyle='#8fa6c2';x.font='13px sans-serif';
+  x.fillText('No COD on customised designs. Rs.500 advance to confirm the order.',pad,y+24);
+  return new Promise(r=>c.toBlob(r,'image/png'));
+}
+async function shareImg(items){
+  const txt=orderText(items);
+  const blob=await makeImg(items);
+  const file=new File([blob],'JATAYUV-order.png',{type:'image/png'});
+  if(navigator.canShare&&navigator.canShare({files:[file]})){
+    try{await navigator.share({files:[file],text:txt});return;}catch(e){if(e&&e.name==='AbortError')return;}
+  }
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='JATAYUV-order.png';
+  document.body.append(a);a.click();a.remove();
+  alert('Order image saved. WhatsApp will open now: attach the saved image and send.');
+  openWA(txt);
+}
+function inp(ph,get,set,tag='input',extra={}){const e=h(tag,{placeholder:ph,...extra});e.value=get();e.addEventListener('input',()=>set(e.value));return e;}
 function summary(){
   const items=state.products.filter(p=>cart[p.id]);
-  const total=items.reduce((s,p)=>s+p.price*cart[p.id],0);
-  const txt='JATAYUV order enquiry'+(cname?' – '+cname:'')+'\n'+items.map(p=>`${cart[p.id]} x ${p.name} – ${inr(p.price*cart[p.id])}`).join('\n')+'\nTotal: '+inr(total);
-  const nameIn=h('input',{placeholder:'Your name (optional)',value:cname});
-  nameIn.addEventListener('input',()=>cname=nameIn.value);
-  const wa=state.wa?h('a',{class:'btn',style:'text-decoration:none;display:inline-block',href:'https://wa.me/'+state.wa.replace(/\D/g,'')+'?text='+encodeURIComponent(txt),target:'_blank',rel:'noopener'},'Send on WhatsApp'):'';
+  const go=fn=>()=>{if(need()){alert('Please enter your name, contact number and full address.');return;}fn();};
+  const sz=h('select',{},h('option',{value:''},'Select size'),...['S','M','L','XL','XXL','3XL','4XL','5XL'].map(s=>h('option',{value:s,selected:s===csize?'':null},s)));
+  sz.addEventListener('change',()=>csize=sz.value);
   return h('div',{class:'modal',onclick:e=>{if(e.target.classList.contains('modal')){showCart=false;render();}}},
     h('div',{class:'sheet'},h('h2',{style:'margin:0 0 4px'},'Your selection'),
       h('div',{class:'small'},new Date().toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'})),
-      nameIn,
-      items.map(p=>h('div',{class:'row'},h('span',{},cart[p.id]+' × '+p.name),h('span',{},inr(p.price*cart[p.id])))),
-      h('div',{class:'row tot'},h('span',{},'Total'),h('span',{},inr(total))),
-      h('p',{class:'small'},'📸 Take a screenshot of this screen and send it to us to confirm your order.'),
-      h('p',{class:'small'},'Share your details on WhatsApp and pay ₹500 advance to confirm your order. Remaining amount before dispatch. No COD on customised designs.'),
-      h('div',{style:'display:flex;gap:8px;flex-wrap:wrap'},wa,h('button',{class:'btn ghost',onclick:()=>{showCart=false;render();}},'Back'))));
+      items.map(p=>h('div',{class:'row'},h('span',{},cart[p.id]+' \u00d7 '+p.name),h('span',{},inr(p.price*cart[p.id])))),
+      h('div',{class:'row tot'},h('span',{},'Total'),h('span',{},inr(totalOf(items)))),
+      h('h3',{style:'margin:16px 0 4px;font-size:15px'},'Your details'),
+      inp('Your name *',()=>cname,v=>cname=v),
+      inp('Contact number *',()=>cphone,v=>cphone=v,'input',{type:'tel'}),
+      inp('Full address with pincode *',()=>caddr,v=>caddr=v,'textarea',{rows:3}),
+      inp('Shirt colour (White / Black / Beige)',()=>ccolor,v=>ccolor=v),
+      sz,
+      h('p',{class:'small'},'No COD on customised designs. \u20b9500 advance to confirm your order. Remaining amount before dispatch.'),
+      h('div',{style:'display:flex;gap:8px;flex-wrap:wrap'},
+        h('button',{class:'btn',onclick:go(()=>shareImg(items))},'Send on WhatsApp'),
+        
+        h('button',{class:'btn ghost',onclick:()=>{showCart=false;render();}},'Back'))));
 }
 function render(){
   app.replaceChildren();
